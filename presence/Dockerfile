@@ -1,56 +1,37 @@
+# syntax=docker/dockerfile:1
 #
-# Multi stage build of add-on container
+# Multi stage build of add-on container, see DEV.md for how to build it
 #
 
-ARG BUILD_FROM=homeassistant/base-amd64:5.0.3
+# The version of go-daemon to build. Override this stage with
+# "--build-context source=/path/to/go-daemon" to build a local copy.
+FROM scratch AS source
+ARG GO_DAEMON_VERSION=v1.2.1
+ADD https://github.com/helto4real/go-daemon.git#${GO_DAEMON_VERSION} /
 
-# STAGE 1: Build the binary
-FROM golang:1.13.4-alpine3.10 as build
+# STAGE 1: Build the binary. Go cross compiles, so this always runs natively.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 
-# Build arguments
-ARG BUILD_ARCH
+ARG TARGETOS
+ARG TARGETARCH
+ARG TARGETVARIANT
 
-# Add-on version
-ENV ADD_ON_VERSION 1.2.0
+# Go needs git for a module version that its proxy does not have yet, which is the
+# case just after a release
+RUN apk add --no-cache git
 
-# Install git for go get command and get the repo
-RUN \
-    apk add --no-cache git\
-    && go get github.com/helto4real/go-daemon/hassio
+WORKDIR /src
+COPY --from=source / .
 
-WORKDIR /go/src/github.com/helto4real/go-daemon/hassio
-
-# Install dependencies and build the binary to target platform
-RUN \
-    go get -d -v ./... \
-    && go install -v ./... \
-    && cd /go/src/github.com/helto4real/go-daemon/hassio \
-    && \
-    if [ "${BUILD_ARCH}" = "armhf" ]; then \
-    GOOS=linux GOARCH=arm go build; \
-    elif [ "${BUILD_ARCH}" = "armv7" ]; then \
-    GOOS=linux GOARM=7 GOARCH=arm go build; \
-    elif [ "${BUILD_ARCH}" = "aarch64" ]; then \
-    GOOS=linux GOARCH=arm64 go build; \
-    elif [ "${BUILD_ARCH}" = "i386" ]; then \
-    GOOS=linux GOARCH=386 go build; \
-    elif [ "${BUILD_ARCH}" = "amd64" ]; then \
-    GOOS=linux GOARCH=amd64 go build; \
-    else \
-    echo 'NOT VALID BUILD'; exit 1; \
-    fi
+# timetzdata embeds the time zones, so the log has local time
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} GOARM=${TARGETVARIANT#v} \
+    go build -trimpath -buildvcs=false -tags timetzdata -ldflags="-s -w" -o /out/hassio ./hassio
 
 # STAGE 2: Include binary in target add-on container
-FROM ${BUILD_FROM} AS runtime
+FROM alpine:3.24 AS runtime
 
-# Prepare target folders
-RUN \
-    mkdir /hassio \
-    mkdir /hassio/config
-
-# Copy binary and the config from build container
-COPY --from=build /go/src/github.com/helto4real/go-daemon/hassio/hassio /hassio
-COPY --from=build /go/src/github.com/helto4real/go-daemon/hassio/go-daemon.yaml /hassio/config
+COPY --from=build /out/hassio /hassio/hassio
+COPY --from=build /src/hassio/config/go-daemon.yaml /hassio/config/go-daemon.yaml
 
 WORKDIR /hassio
 CMD ["/hassio/hassio"]
@@ -71,14 +52,10 @@ LABEL \
     io.hass.description="A smarter presence add-on written in golang" \
     io.hass.arch="${BUILD_ARCH}" \
     io.hass.type="addon" \
-    io.hass.version=${BUILD_VERSION} \
-    maintainer="Tomas Hellström <tomas.hellstrom@yahoo.se>" \
-    org.label-schema.description="A better presence, a community add-on written in golang" \
-    org.label-schema.build-date=${BUILD_DATE} \
-    org.label-schema.name="Presence" \
-    org.label-schema.schema-version="1.0" \
-    org.label-schema.url="https://addons.community" \
-    org.label-schema.usage="https://github.com/hassio-addons/addon-example/tree/master/README.md" \
-    org.label-schema.vcs-ref=${BUILD_REF} \
-    org.label-schema.vcs-url="https://github.com/hassio-addons/addon-example" \
-    org.label-schema.vendor="Community Hass.io Addons"
+    io.hass.version="${BUILD_VERSION}" \
+    org.opencontainers.image.title="Better presence" \
+    org.opencontainers.image.description="A better presence, a community add-on written in golang" \
+    org.opencontainers.image.created="${BUILD_DATE}" \
+    org.opencontainers.image.revision="${BUILD_REF}" \
+    org.opencontainers.image.source="https://github.com/helto4real/hassio-add-ons" \
+    org.opencontainers.image.version="${BUILD_VERSION}"

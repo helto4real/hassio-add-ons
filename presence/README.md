@@ -1,4 +1,4 @@
-# Better presence add-on (1.2.0)
+# Better presence add-on (1.2.1)
 
 This add-on makes a combination of trackers to get better tracking capabilies in home assistant
 Checkout

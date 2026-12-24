@@ -1,9 +1,17 @@
 # Building the add-on
 
-make sure you login the dockerhub account
+The image is built from a released version of [go-daemon](https://github.com/helto4real/go-daemon), set by `GO_DAEMON_VERSION` in `presence/Dockerfile`. You need Docker with buildx, and `jq`.
+
+Build for every architecture in `presence/config.json`, without publishing anything:
+
+`./presence/build.sh`
+
+Build a local copy of go-daemon, to test a change before it is released:
+
+`GO_DAEMON_PATH=/path/to/go-daemon ./presence/build.sh`
+
+Publish to Docker Hub:
+
 `docker login`
 
-`docker run --rm --privileged -v ~/.docker:/root/.docker -v /[path_to_plugin]/hassio-add-ons/presence:/data homeassistant/amd64-builder -v dev -t /data --all `
-
-**Windows machine example**
-`docker run --rm --privileged -v D:/Applikationer/Docker:/root/.docker -v d:/git/hassio-add-ons/presence:/data homeassistant/amd64-builder --all -t /data`
+`./presence/build.sh --push`
