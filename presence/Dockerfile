@@ -16,6 +16,10 @@ ARG TARGETOS
 ARG TARGETARCH
 ARG TARGETVARIANT
 
+# Go needs git for a module version that its proxy does not have yet, which is the
+# case just after a release
+RUN apk add --no-cache git
+
 WORKDIR /src
 COPY --from=source / .
 
